@@ -597,8 +597,10 @@ function statusLabel(status) {
     return STATUS_LABELS[status] || status || '未知';
 }
 
-function actionButton(action, label) {
-    return $('<button type="button" class="menu_button">').attr('data-act', action).text(label);
+function actionButton(action, label, extraClass = '') {
+    const $button = $('<button type="button" class="menu_button">').attr('data-act', action).text(label);
+    if (extraClass) $button.addClass(extraClass);
+    return $button;
 }
 
 function renderRules(ctxData = currentCtx) {
@@ -647,7 +649,8 @@ function renderRules(ctxData = currentCtx) {
             .append(actionButton('toggle', rule.enabled ? '停用' : '启用'))
             .append(actionButton('unlock', '解锁'))
             .append(actionButton('lock', '锁定'))
-            .append(actionButton('edit', '编辑'));
+            .append(actionButton('edit', '编辑'))
+            .append(actionButton('delete', '删除', 'su-danger').attr('title', '删除当前聊天的这条解锁项'));
 
         $head.append($title, $actions);
 
@@ -1308,15 +1311,27 @@ async function saveEditorRule() {
     void refreshAll({ mvu: false });
 }
 
-function deleteEditorRule() {
-    if (!editingRuleId) return;
-    if (!globalThis.confirm('确定删除这条解锁项？同聊天的解锁记录会保留，但不再注入。')) return;
+function deleteRuleById(ruleId) {
+    if (!ruleId) return false;
+    const rules = getRules(currentRoleKey);
+    const target = rules.find((rule) => rule.id === ruleId);
+    if (!target) return false;
 
-    const rules = getRules(currentRoleKey).filter((rule) => rule.id !== editingRuleId);
-    saveChatRules(rules);
-    closeEditor();
+    if (!globalThis.confirm(`确定删除解锁项「${target.title}」？只删除当前聊天的这条规则，其他聊天不受影响。`)) {
+        return false;
+    }
+
+    saveChatRules(rules.filter((rule) => rule.id !== ruleId));
+    if (editingRuleId === ruleId) closeEditor();
+    applyPrompt('');
     notify('已删除解锁项', 'info');
     void refreshAll({ mvu: false });
+    return true;
+}
+
+function deleteEditorRule() {
+    if (!editingRuleId) return;
+    deleteRuleById(editingRuleId);
 }
 
 /* ================================================================== */
@@ -1329,6 +1344,11 @@ function onRuleAction(action, ruleId) {
 
     if (action === 'edit') {
         openEditor(rule.id);
+        return;
+    }
+
+    if (action === 'delete') {
+        deleteRuleById(rule.id);
         return;
     }
 
